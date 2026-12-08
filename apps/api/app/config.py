@@ -18,6 +18,8 @@ CORS_ORIGINS = [
 ]
 SUPABASE_URL = os.getenv("SUPABASE_URL", "")
 SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "")
+SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
+REQUIRE_AUTH = os.getenv("REQUIRE_AUTH", "false").strip().lower() == "true"
 AI_PROVIDER_KEY_NAMES = (
     "GEMINI_API_KEY",
     "GROQ_API_KEY",

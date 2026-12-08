@@ -5,7 +5,7 @@ import pytest
 from freelm import NoProvidersAvailable
 
 from app import agent, main
-from app.config import MAX_BYTES
+from app.config import AI_PROVIDER_KEY_NAMES, MAX_BYTES
 
 
 def assert_error(response, status: int, code: str) -> dict:
@@ -88,12 +88,7 @@ class FakeProvider:
 
 
 def install_fake_provider(monkeypatch, provider: FakeProvider) -> None:
-    monkeypatch.setenv("GEMINI_API_KEY", "test-only-not-a-real-key")
-    monkeypatch.setattr(
-        agent.FreeLLM,
-        "from_env",
-        classmethod(lambda cls, strategy: provider),
-    )
+    monkeypatch.setattr(agent, "build_freelm_client", lambda: provider)
 
 
 def test_invalid_model_json_twice_returns_structured_error(
@@ -127,7 +122,7 @@ def test_no_providers_returns_structured_503_without_network(
 
 
 def test_missing_key_returns_structured_503(test_client, monkeypatch) -> None:
-    for key in agent.AI_PROVIDER_KEY_NAMES:
+    for key in AI_PROVIDER_KEY_NAMES:
         monkeypatch.delenv(key, raising=False)
     response = test_client.post(
         "/api/profile",

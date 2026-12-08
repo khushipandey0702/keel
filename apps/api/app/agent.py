@@ -1,13 +1,22 @@
 import json
+import logging
 import os
 import re
 from typing import Any, Literal
 
-from freelm import FreeLLM, NoProvidersAvailable, ProviderError
+from freelm import (
+    FreeLLM,
+    GoogleAIStudio,
+    Groq,
+    NoProvidersAvailable,
+    OpenRouter,
+    ProviderError,
+)
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from .config import AI_PROVIDER_KEY_NAMES
 from .errors import AppError
+
+logger = logging.getLogger(__name__)
 
 ALLOWED_ACTIONS = (
     "fillna_median",
@@ -98,20 +107,52 @@ def _chat(llm: Any, messages: list[dict[str, str]]) -> Any:
         ) from exc
 
 
+def _log_parse_failure(error: Exception, response: Any) -> None:
+    if os.getenv("KEEL_DEBUG_AI") != "1":
+        return
+
+    raw_reply = getattr(response, "text", "")
+    if not isinstance(raw_reply, str):
+        raw_reply = str(raw_reply)
+
+    logger.warning(
+        "AI response JSON parse failed: error=%s provider=%s reply_prefix=%r",
+        str(error),
+        getattr(response, "provider", None),
+        raw_reply[:300],
+    )
+
+
+def build_freelm_client() -> FreeLLM:
+    providers = []
+
+    gemini_key = os.getenv("GEMINI_API_KEY")
+    if gemini_key:
+        providers.append(GoogleAIStudio(gemini_key, priority=0))
+
+    groq_key = os.getenv("GROQ_API_KEY")
+    if groq_key:
+        providers.append(Groq(groq_key, priority=1))
+
+    openrouter_key = os.getenv("OPENROUTER_API_KEY")
+    if openrouter_key:
+        providers.append(OpenRouter(openrouter_key, free_only=True, priority=2))
+
+    if not providers:
+        raise AppError(
+            "AI_NOT_CONFIGURED",
+            "Add a provider API key to apps/api/.env before requesting a profile.",
+            503,
+        )
+
+    return FreeLLM(providers, strategy="priority")
+
+
 def run_cleaning_agent(
     profile: dict[str, Any], llm: Any | None = None
 ) -> tuple[dict[str, Any], str | None]:
     try:
-        if llm is not None:
-            client = llm
-        else:
-            if not any(os.getenv(name) for name in AI_PROVIDER_KEY_NAMES):
-                raise AppError(
-                    "AI_NOT_CONFIGURED",
-                    "Add a provider API key to apps/api/.env before requesting a profile.",
-                    503,
-                )
-            client = FreeLLM.from_env(strategy="priority")
+        client = llm if llm is not None else build_freelm_client()
     except AppError:
         raise
     except (NoProvidersAvailable, ProviderError) as exc:
@@ -130,7 +171,8 @@ def run_cleaning_agent(
     response = _chat(client, messages)
     try:
         parsed = parse_json(response.text)
-    except (json.JSONDecodeError, TypeError):
+    except (json.JSONDecodeError, TypeError) as exc:
+        _log_parse_failure(exc, response)
         repair_messages = [
             *messages,
             {"role": "assistant", "content": str(response.text)},
@@ -146,6 +188,7 @@ def run_cleaning_agent(
         try:
             parsed = parse_json(response.text)
         except (json.JSONDecodeError, TypeError) as exc:
+            _log_parse_failure(exc, response)
             raise AppError(
                 "AI_INVALID_RESPONSE",
                 "The model returned invalid JSON after one repair attempt.",
