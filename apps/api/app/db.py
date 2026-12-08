@@ -4,7 +4,8 @@ from typing import Any
 
 import httpx
 
-from .config import DAILY_CALL_LIMIT, REQUIRE_AUTH, SUPABASE_ANON_KEY, SUPABASE_URL
+from . import config
+from .config import DAILY_CALL_LIMIT, SUPABASE_ANON_KEY, SUPABASE_URL
 from .errors import AppError
 
 
@@ -37,7 +38,7 @@ def _base_url() -> str:
 
 async def bump_usage(user_id: str, limit: int | None = None) -> None:
     if not (SUPABASE_URL and _service_role_key()):
-        if REQUIRE_AUTH:
+        if config.REQUIRE_AUTH:
             raise AppError(
                 "AUTH_NOT_CONFIGURED",
                 "Authentication is required but not configured on the server.",

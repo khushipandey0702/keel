@@ -199,14 +199,13 @@ def test_supabase_save_failure_still_returns_200_with_saved_false(raw_test_clien
 def test_require_auth_true_missing_config_returns_503_and_never_calls_model(raw_test_client, monkeypatch: pytest.MonkeyPatch) -> None:
     import app.auth as auth_mod
     import app.db as db_mod
+    import app.config as config_mod
 
-    monkeypatch.setattr(auth_mod, "REQUIRE_AUTH", True)
+    monkeypatch.setattr(config_mod, "REQUIRE_AUTH", True)
     monkeypatch.setattr(auth_mod, "SUPABASE_URL", "")
     monkeypatch.setattr(auth_mod, "SUPABASE_ANON_KEY", "")
-    monkeypatch.setattr(auth_mod, "SUPABASE_SERVICE_ROLE_KEY", "")
-    monkeypatch.setattr(db_mod, "REQUIRE_AUTH", True)
     monkeypatch.setattr(db_mod, "SUPABASE_URL", "")
-    monkeypatch.setattr(db_mod, "SUPABASE_SERVICE_ROLE_KEY", "")
+    monkeypatch.setattr(db_mod, "_service_role_key", lambda: "")
 
     def unexpected_agent_call(profile):
         pytest.fail("AI provider must not be called when auth is not configured")
@@ -225,19 +224,18 @@ def test_require_auth_true_missing_config_returns_503_and_never_calls_model(raw_
 def test_require_auth_true_quota_check_fails_closed(raw_test_client, monkeypatch: pytest.MonkeyPatch) -> None:
     import app.auth as auth_mod
     import app.db as db_mod
+    import app.config as config_mod
 
     # Auth configured/valid so request reaches quota check.
-    monkeypatch.setattr(auth_mod, "REQUIRE_AUTH", True)
+    monkeypatch.setattr(config_mod, "REQUIRE_AUTH", True)
     monkeypatch.setattr(auth_mod, "SUPABASE_URL", "https://example.supabase.co")
     monkeypatch.setattr(auth_mod, "SUPABASE_ANON_KEY", "anon-test-key")
-    monkeypatch.setattr(auth_mod, "SUPABASE_SERVICE_ROLE_KEY", "service-role-key")
     fake_auth = _FakeAsyncClient(response=_FakeResponse(200, {"id": "user-1", "email": "u@example.com"}))
     monkeypatch.setattr(auth_mod.httpx, "AsyncClient", lambda timeout=10: fake_auth)
 
     # DB/quota config missing -> fail closed.
-    monkeypatch.setattr(db_mod, "REQUIRE_AUTH", True)
     monkeypatch.setattr(db_mod, "SUPABASE_URL", "")
-    monkeypatch.setattr(db_mod, "SUPABASE_SERVICE_ROLE_KEY", "")
+    monkeypatch.setattr(db_mod, "_service_role_key", lambda: "")
     # Use real bump_usage to prove it fails closed.
     monkeypatch.setattr(main, "bump_usage", db_mod.bump_usage)
 
